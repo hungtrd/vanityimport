@@ -1,16 +1,18 @@
 name: Publish vanity pages
 
 permissions:
-  contents: write      # cho phép push vào repo
-  pages: write         # (không hại nếu dư)
+  contents: write
+  pages: write
   id-token: write
 
 on:
   push:
     paths:
-      - vanity.json      # rebuild khi manifest thay đổi
-      - '**/*.go'          # hoặc khi code generator thay đổi
-    branches: [ master ]
+      - vanity.json
+      - "**/*.go"
+      - go.mod
+      - .github/workflows/pages.yml
+    branches: [master]
 
 jobs:
   build:
@@ -22,7 +24,10 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: 1.22
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test -count=1 -race ./...
 
       - name: Generate pages
         run: go run . build --config vanity.json --out public
@@ -33,3 +38,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: public
           publish_branch: gh-pages
+          cname: go.hung.rocks

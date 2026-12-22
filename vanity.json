@@ -1,7 +1,28 @@
 {
   "domain": "go.hung.rocks",
+  "tools_domain": "tools.hung.rocks",
   "packages": [
-    { "suffix": "vanityimport", "repo": "github.com/hungtrd/vanityimport" },
-    { "suffix": "stickhero", "repo": "github.com/hungtrd/stickhero" }
+    {
+      "suffix": "x",
+      "repo": "github.com/hungtrd/gopkg",
+      "branch": "master",
+      "catch_all": true
+    },
+    {
+      "suffix": "lazytodo",
+      "repo": "github.com/hungtrd/lazytodo",
+      "branch": "master",
+      "install_script": "install.sh"
+    },
+    {
+      "suffix": "vanityimport",
+      "repo": "github.com/hungtrd/vanityimport",
+      "branch": "master"
+    },
+    {
+      "suffix": "stickhero",
+      "repo": "github.com/hungtrd/stickhero",
+      "branch": "master"
+    }
   ]
 }

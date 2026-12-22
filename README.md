@@ -1,146 +1,94 @@
 # vanityimport
 
-*A lightweight CLI to generate Go **vanity‑import** pages and safely rewrite import paths — now with manifest‑driven multi‑package support.*
+A lightweight Go CLI and Cloudflare Pages / GitHub Pages setup to serve **Go vanity imports** (e.g. `go.hung.rocks/lazytodo`, `go.hung.rocks/x/...`) and **CLI install scripts** (e.g. `tools.hung.rocks/lazytodo/install.sh`) from a single `vanity.json` manifest.
 
----
+## Features
 
-## ✨ Features
+- **`vanityimport build`**: validates `vanity.json` and generates static `<suffix>/index.html`, `index.html`, `CNAME`, and optional `404.html` (`catch_all: true`) for GitHub Pages.
+- **`vanityimport html`**: generates a single vanity page for ad-hoc testing.
+- **`vanityimport rewrite`**: rewrites Go imports (with exact path-boundary matching) and the `module` line in `go.mod`.
+- **Cloudflare Pages Functions (`functions/[[path]].js`)**: dynamically serves every module root **and any nested subpackage** (e.g. `go.hung.rocks/x/http`) straight from `vanity.json`, plus proxies `install.sh` scripts on `tools_domain` (`tools.hung.rocks/<suffix>/install.sh`).
 
-| Capability                | Description                                                                                                                                                                                         |
-|---------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`vanityimport build`**  | Read a **manifest** (`vanity.json` by default) and generate: <br>• one HTML file per package at `<out>/<suffix>/index.html` <br>• a root **index.html** listing all vanity packages. |
-| **`vanityimport html`**   | Generate a single `index.html` for a custom domain + repo (handy for quick tests).                                                                                                                   |
-| **`vanityimport rewrite`**| Recursively scan a directory and rewrite matching `import` paths from a VCS host (e.g. `github.com/user/project`) to your vanity domain. Skips hidden folders and `vendor/`.                           |
-
----
-
-## 🚀 Installation
-
-> Requires **Go 1.20+**.
-
-```bash
-go install go.hung.rocks/vanityimport@latest  # once published
-
-# or clone & build locally
-
-git clone https://github.com/hungtrd/vanityimport.git
-cd vanityimport
-go build -o vanityimport .
-```
-
-The binary **`vanityimport`** will be produced in the current directory. Add it to your `$PATH` if desired.
-
----
-
-## 📦 Manifest format (`vanity.json`)
+## Manifest (`vanity.json`)
 
 ```json
 {
   "domain": "go.hung.rocks",
+  "tools_domain": "tools.hung.rocks",
   "packages": [
-    { "suffix": "project",      "repo": "github.com/hungtrd/project" },
-    { "suffix": "foo/bar",      "repo": "github.com/hungtrd/foo/bar" },
-    { "suffix": "tools/runner", "repo": "github.com/hungtrd/runner" }
+    {
+      "suffix": "x",
+      "repo": "github.com/hungtrd/gopkg",
+      "branch": "master",
+      "catch_all": true
+    },
+    {
+      "suffix": "lazytodo",
+      "repo": "github.com/hungtrd/lazytodo",
+      "branch": "master",
+      "install_script": "install.sh"
+    }
   ]
 }
 ```
-* `domain` – vanity root (can override with `--domain`).
-* `suffix` – path segment after the domain → `go.hung.rocks/<suffix>`.
-* `repo` – canonical VCS repository URL.
 
----
+- `domain`: Go vanity domain (e.g. `go.hung.rocks`).
+- `tools_domain`: optional domain serving raw install scripts (e.g. `tools.hung.rocks`).
+- `suffix`: path segment under `domain` (e.g. `lazytodo` -> `go.hung.rocks/lazytodo`).
+- `repo`: backing VCS repository (e.g. `github.com/hungtrd/lazytodo`).
+- `branch`: default git branch for `go-source` links and raw script URLs (default: `master`).
+- `catch_all`: emit `404.html` for GitHub Pages static fallback (at most one package).
+- `install_script`: relative script path inside `repo` (e.g. `install.sh`), served at `https://<tools_domain>/<suffix>/<install_script>`.
 
-## 🛠 Usage
+## Deploy on Cloudflare Pages (recommended, works with external DNS like Spaceship)
 
-```bash
-vanityimport <command> [flags]
-```
+Cloudflare Pages supports custom **subdomains** via standard `CNAME` records without changing your root domain's nameservers:
 
-### 1. Build all pages from manifest
+1. In Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → select `hungtrd/vanityimport`.
+2. Build settings:
+   - **Production branch**: `master`
+   - **Build command**: *(leave empty)*
+   - **Build output directory**: `cloudflare`
+3. Deploy. Cloudflare automatically picks up `functions/[[path]].js` and bundles `vanity.json`.
+4. Under **Custom domains**, add:
+   - `go.hung.rocks`
+   - `tools.hung.rocks`
+5. In **Spaceship DNS**, add two `CNAME` records pointing to `<your-project>.pages.dev`:
+   - `CNAME` `go` → `<your-project>.pages.dev`
+   - `CNAME` `tools` → `<your-project>.pages.dev`
 
-```bash
-vanityimport build \
-  --config vanity.json \   # default
-  --out    public          # default
-```
-
-*Creates `public/<suffix>/index.html` for every package **and** a `public/index.html` overview.*  
-Deploy the **`public/`** folder (e.g. via GitHub Pages) and point DNS `CNAME` `go.hung.rocks` ➜ `username.github.io`.
-
-### 2. Generate a single vanity page (ad‑hoc)
-
-```bash
-vanityimport html \
-  --domain go.example.com \
-  --repo   github.com/user/project \
-  --out    ./site
-```
-
-### 3. Rewrite import paths in existing code
+Verify once DNS propagates:
 
 ```bash
-vanityimport rewrite \
-  --old github.com/user/project \
-  --new go.example.com/project \
-  --dir ./
+curl -s "https://go.hung.rocks/lazytodo?go-get=1"
+curl -s "https://go.hung.rocks/x/http?go-get=1"
+curl -fsSL "https://tools.hung.rocks/lazytodo/install.sh" | head
 ```
 
----
+## Deploy on GitHub Pages (static fallback)
 
-## 🔧 Flags summary
+`.github/workflows/pages.yml` runs `go test -count=1 -race ./...`, builds static HTML + `CNAME` + `404.html` via `go run . build`, and deploys to `gh-pages`.
 
-| Command      | Flag               | Default / Req. | Description                                                    |
-|--------------|--------------------|----------------|----------------------------------------------------------------|
-| `build`      | `-c, --config`     | `vanity.json`  | Manifest file path.                                             |
-|              | `-o, --out`        | `public`       | Output directory for generated pages.                          |
-|              | `-d, --domain`     | *(manifest)*   | Override domain defined in the manifest.                       |
-| `html`       | `-d, --domain`     | **required**   | Vanity domain prefix (e.g. `go.example.com`).                  |
-|              | `-r, --repo`       | **required**   | VCS repo URL (e.g. `github.com/user/project`).                 |
-|              | `-o, --out`        | `.`            | Output directory for the generated `index.html`.               |
-| `rewrite`    | `-o, --old`        | **required**   | Import prefix to search for.                                   |
-|              | `-n, --new`        | **required**   | Replacement vanity prefix.                                     |
-|              | `-d, --dir`        | `.`            | Directory to scan recursively (skips dot & `vendor/`).         |
+## CLI usage
 
----
+```bash
+# Build static site from vanity.json
+go run . build --config vanity.json --out public
 
-## 🖥 Example workflow (GitHub Actions)
+# Generate a single vanity page
+go run . html --domain go.example.com --repo github.com/user/project --branch main --out ./site
 
-```yaml
-name: Publish vanity pages
-
-permissions:
-  contents: write
-
-on:
-  push:
-    paths: [vanity.json, '**/*.go']
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version: 1.22 }
-      - run: go run . build --config vanity.json --out public
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: public
-          publish_branch: gh-pages
+# Rewrite imports and go.mod module path
+go run . rewrite --old github.com/user/project --new go.example.com/project --dir .
 ```
 
-Push changes to **`vanity.json`** and the workflow rebuilds & deploys the site automatically.
+## Testing
 
----
+```bash
+go test -count=1 -race ./...
+node --test functions/_lib/router.test.mjs
+```
 
-## 🤝 Contributing
+## License
 
-Pull requests and issues are welcome! Please run `go vet ./...` and `go test ./...` before submitting PRs.
-
----
-
-## 📜 License
-
-Distributed under the MIT License. See `LICENSE` for more information.
+MIT
